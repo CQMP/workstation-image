@@ -94,6 +94,8 @@ declare -A RUNNER_IDS=()     # org -> runner id of the registration in that org'
 declare -A JIT_CONFIGS=()    # org -> encoded JIT config
 declare -A STATES=()         # org -> busy, online, offline, gone or unknown
 declare -A JOB_STARTED=()    # org -> time its runner was first seen busy
+declare -A REOFFER_AT=()     # org -> time its lost idle VM is offered again (see lost_idle_vm)
+declare -A REOFFER_DELAY=()  # org -> the last such pause
 declare -A TOKENS=() TOKEN_EXPIRES=()
 status=
 body=
@@ -533,6 +535,23 @@ end_org_vm() {
     rm -rf "$STATE_DIR/run-$org"
 }
 
+# lost_idle_vm ORG: ORG's VM ended while the round was not busy: its job ran (or was
+# cancelled) between two polls, or the VM or runner failed. Call it before end_org_vm,
+# which forgets the state. ORG is offered again in the same round; before, the round went
+# on with the other orgs' idle VMs only and ORG came back when the round ended, up to a
+# day later (Dyson and Tomonaga had no ALPSim runner for hours, Nov 24 2026). The pause
+# is 60 s after a runner that was online, and doubles (up to 30 min) while it never was.
+lost_idle_vm() {
+    local org=$1 delay=60
+    case ${STATES[$org]-} in
+        online|gone) ;;
+        *) delay=${REOFFER_DELAY[$org]:-30}; delay=$(( delay >= 900 ? 1800 : 2 * delay )) ;;
+    esac
+    REOFFER_DELAY[$org]=$delay
+    REOFFER_AT[$org]=$(( $(date +%s) + delay ))
+    log "Offering $org again in ${delay}s"
+}
+
 end_all_vms() {
     stop_all_vms
     rm -f "$BUSY_FLAG"
@@ -544,6 +563,8 @@ end_all_vms() {
 # The first job withdraws the other VMs; the round ends when no VM is left.
 run_vms() {
     local entry org started now last_poll=0 busy=false
+    REOFFER_AT=()
+    REOFFER_DELAY=()
     for entry in $ORGS; do
         start_org_vm "${entry%%:*}"
     done
@@ -555,7 +576,10 @@ run_vms() {
         now=$(date +%s)
         # A guest powers off when its runner has exited (after its job, or if it failed).
         for org in "${!VM_PIDS[@]}"; do
-            vm_running "$org" || { log "VM of $org has stopped"; end_org_vm "$org"; }
+            vm_running "$org" && continue
+            log "VM of $org has stopped"
+            $busy || lost_idle_vm "$org"
+            end_org_vm "$org"
         done
 
         if (( now - last_poll >= POLL_SECONDS )); then
@@ -567,6 +591,7 @@ run_vms() {
                 log "Runner in $org took a job"
                 if ! $busy; then
                     busy=true
+                    REOFFER_AT=()
                     : >"$BUSY_FLAG"
                     log "HTCondor jobs are being evicted"
                 fi
@@ -576,7 +601,16 @@ run_vms() {
             for org in "${!VM_PIDS[@]}"; do
                 [[ ${STATES[$org]-} == gone ]] || continue
                 log "Runner in $org is gone (job done); stopping its VM"
+                $busy || lost_idle_vm "$org"
                 end_org_vm "$org"
+            done
+        fi
+
+        if ! $busy; then
+            for org in "${!REOFFER_AT[@]}"; do
+                (( now >= REOFFER_AT[$org] )) && is_free || continue
+                unset "REOFFER_AT[$org]"
+                start_org_vm "$org" || lost_idle_vm "$org"
             done
         fi
 
