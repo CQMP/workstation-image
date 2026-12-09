@@ -677,6 +677,15 @@ COPY usr/lib/systemd/network/98-e1000e-no-tso.link /usr/lib/systemd/network/98-e
 # delays it until home dirs and LDAP user lookup are actually available.
 COPY etc/systemd/system/vncserver@.service.d/10-wait-for-home.conf /etc/systemd/system/vncserver@.service.d/10-wait-for-home.conf
 
+# File indexer (tracker-miners, pulled in as a weak dependency of gtk3) off for every user. Under systemd it is not
+# started by its autostart file (X-GNOME-HiddenUnderSystemd) but D-Bus-activated as the user unit (file chooser,
+# Nautilus, shell search); masked units cannot be activated. It crawled the NFS homes, with its database there too,
+# and when the NAS was slow its start timed out every 90 s (Nambu, Onsager, Dec 2026). Searches in Nautilus and
+# the shell then read the folders directly, without the index.
+COPY etc/xdg/autostart/tracker-miner-fs-3.desktop /etc/xdg/autostart/tracker-miner-fs-3.desktop
+RUN systemctl --global mask tracker-miner-fs-3.service tracker-extract-3.service \
+    && test "$(readlink /etc/systemd/user/tracker-miner-fs-3.service)" = /dev/null
+
 RUN systemctl enable scratch.mount \
     && systemctl enable scratch-homedirs.service \
     && systemctl enable scratch-swapfile.swap \

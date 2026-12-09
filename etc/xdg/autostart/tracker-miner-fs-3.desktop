@@ -1,0 +1,11 @@
+# Replaces the file of tracker-miners: GNOME's file indexer stays off (Containerfile, "File indexer"). It crawls the
+# NFS homes and keeps its SQLite database in ~/.cache/tracker3 on them; when the department NAS is slow its start
+# times out and systemd restarts it every 90 s, each time crawling again (Nambu, Onsager, Dec 2026).
+# Hidden=true covers sessions not run by systemd; under systemd the unit is masked.
+[Desktop Entry]
+Name=Tracker File System Miner
+Exec=/usr/libexec/tracker-miner-fs-3
+Type=Application
+NoDisplay=true
+Hidden=true
+X-GNOME-Autostart-enabled=false
