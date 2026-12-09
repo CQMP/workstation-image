@@ -36,11 +36,23 @@ if [[ -n $ifc ]] && features=$(ethtool -k "$ifc" 2>/dev/null); then
     grep -q '^tcp-segmentation-offload: on' <<<"$features" && tso=1 || tso=0
 fi
 
+# NFS response time: one statfs (a round trip to the server every time, the client does not cache it), in ms,
+# including the start of stat (~2 ms). Seconds mean a slow server or network: everything on that mount (a home with
+# the browser profile and GNOME's files) then stalls (Jacek Dobrzyniecki, Nambu and Hubbard, Dec 8 2026).
+# Prints the time; fails if there is no answer within 10 s.
+nfs_ms() {
+    local t0 t1
+    t0=$(date +%s%N)
+    timeout -s KILL 10 stat -f "$1" >/dev/null 2>&1 || return 1
+    t1=$(date +%s%N)
+    echo $(( (t1 - t0) / 1000000 ))
+}
+
 # /data (hard NFS mount, automounted): only probed while mounted, so the check never keeps the automount alive.
 # 0 responds, 1 not mounted, 2 does not respond within 10 s.
-data=1
+data=1 data_ms=
 if findmnt -n -t nfs4 --mountpoint /data >/dev/null 2>&1; then
-    timeout -s KILL 10 stat -f /data >/dev/null 2>&1 && data=0 || data=2
+    data_ms=$(nfs_ms /data) && data=0 || { data=2; data_ms=10000; }
 fi
 
 # Who works on the machine: local graphical sessions (not the GDM greeter), remote sessions, and the idle time
@@ -62,6 +74,23 @@ while read -r session _; do
 done < <(loginctl list-sessions --no-legend 2>/dev/null)
 idle=$(/usr/local/libexec/condor-logind-idle 2>/dev/null | sed -n 's/^LocalInteractiveIdle = //p')
 
+# /dmj (the homes on the department NAS, autofs from the department's auto_dmj map): the slowest of its mounted NFS
+# file systems. Only while someone is logged in: then the homes are in use anyway, and the path lookup through the
+# autofs directory cannot keep an otherwise idle mount from expiring.
+# 0 responds, 1 not probed (nobody logged in or nothing mounted), 2 one does not respond within 10 s.
+dmj=1 dmj_ms=
+if [[ -n $users ]]; then
+    while read -r mnt; do
+        [[ -n $mnt ]] || continue
+        if ms=$(nfs_ms "$mnt"); then
+            [[ $dmj == 2 ]] || dmj=0
+            (( ms > ${dmj_ms:--1} )) && dmj_ms=$ms
+        else
+            dmj=2 dmj_ms=10000
+        fi
+    done < <(findmnt -rn -t nfs,nfs4 -o TARGET 2>/dev/null | grep '^/dmj/')
+fi
+
 # HTCondor jobs and GitHub Actions runner VMs (gh-runner-vm).
 condor_jobs=$(pgrep -c -x condor_starter)
 runner_busy=0
@@ -73,7 +102,7 @@ jq -nc \
     --argjson gpu "$gpu" \
     --argjson failed_images "${failed_images:-0}" --arg last_check "$last_check" \
     --arg ifc "$ifc" --argjson hangs_now "${hangs_now:-0}" --argjson hangs_prev "${hangs_prev:-0}" --argjson tso "$tso" \
-    --argjson data "$data" \
+    --argjson data "$data" --arg data_ms "${data_ms:-}" --argjson dmj "$dmj" --arg dmj_ms "${dmj_ms:-}" \
     --argjson local_sessions "$local_sessions" --argjson remote_sessions "$remote_sessions" --arg users "$users" \
     --arg idle "${idle:-}" \
     --argjson condor_jobs "${condor_jobs:-0}" --argjson runner_busy "$runner_busy" --argjson runner_vms "${runner_vms:-0}" '
@@ -82,7 +111,8 @@ jq -nc \
       update: {failed_images: $failed_images, last_check: (if $last_check == "" then null else $last_check end)},
       net: {interface: (if $ifc == "" then null else $ifc end), e1000e_hangs_10m: $hangs_now,
             e1000e_hangs_previous_boot: $hangs_prev, tso_on: $tso},
-      data: {state: $data},
+      data: {state: $data, ms: ($data_ms | tonumber? // null)},
+      dmj: {state: $dmj, ms: ($dmj_ms | tonumber? // null)},
       users: {local_sessions: $local_sessions, remote_sessions: $remote_sessions, names: $users,
               idle_seconds: ($idle | tonumber? // null)},
       condor: {jobs: $condor_jobs},
