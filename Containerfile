@@ -610,6 +610,8 @@ RUN chmod 600 /etc/sssd/sssd.conf \
 
 RUN mkdir -p /etc/exports.d
 COPY etc/auto.master /etc/auto.master
+COPY etc/auto.master.d/ift-homes.autofs /etc/auto.master.d/ift-homes.autofs
+COPY etc/auto.dmj etc/auto.ift1 /etc/
 COPY etc/auto.shared_scratch /etc/auto.shared_scratch
 COPY etc/exports.d/scratch.exports /etc/exports.d/scratch.exports
 RUN mkdir -p /dmj /expo /repo /shared_scratch

@@ -1,0 +1,2 @@
+# Read before the /dmj line in auto.master (+dir: comes first there; autofs ignores the later duplicate).
+/dmj    /etc/auto.dmj   -intr,nosuid

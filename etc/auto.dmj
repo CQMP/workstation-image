@@ -1,0 +1,3 @@
+# /dmj: /dmj/ift1 is split into single homes (auto.ift1), every other group comes from the department's LDAP map.
+ift1    -fstype=autofs,nosuid    file:/etc/auto.ift1
++auto_dmj

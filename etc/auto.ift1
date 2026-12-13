@@ -1,0 +1,13 @@
+# Homes /dmj/ift1/<user>. The IFT users live on luttinger-storage (ZFS; Dec 2026, the department NAS had become too slow); everybody
+# else stays on the department NAS. The same user list: homes_on_storage in ../cluster_configuration/ansible/group_vars/servers.yml.
+# Change both at once, after copying the home: otherwise a user has two diverging homes.
+egull           -fstype=nfs4,vers=4.2,rw,hard,nosuid,nodev  10.98.2.4:/var/home/egull
+rfarid          -fstype=nfs4,vers=4.2,rw,hard,nosuid,nodev  10.98.2.4:/var/home/rfarid
+ajazdzewska     -fstype=nfs4,vers=4.2,rw,hard,nosuid,nodev  10.98.2.4:/var/home/ajazdzewska
+amarie          -fstype=nfs4,vers=4.2,rw,hard,nosuid,nodev  10.98.2.4:/var/home/amarie
+abalbi          -fstype=nfs4,vers=4.2,rw,hard,nosuid,nodev  10.98.2.4:/var/home/abalbi
+jdobrzyniecki   -fstype=nfs4,vers=4.2,rw,hard,nosuid,nodev  10.98.2.4:/var/home/jdobrzyniecki
+aaleryani       -fstype=nfs4,vers=4.2,rw,hard,nosuid,nodev  10.98.2.4:/var/home/aaleryani
+cwei            -fstype=nfs4,vers=4.2,rw,hard,nosuid,nodev  10.98.2.4:/var/home/cwei
+jgrabarczyk     -fstype=nfs4,vers=4.2,rw,hard,nosuid,nodev  10.98.2.4:/var/home/jgrabarczyk
+*               -fstype=nfs4,vers=4.2,rw,hard,nosuid        ccnas501-2:/user/ift1/dmj/&

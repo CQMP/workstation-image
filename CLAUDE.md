@@ -32,6 +32,7 @@ Key config locations and what they do:
 | `etc/systemd/system/gh-runner-vm.service`, `usr/local/libexec/gh-runner-vm` | Throwaway GitHub Actions runner VMs while the workstation is idle (see below); settings in `etc/gh-runner/runner.conf` |
 | `etc/zabbix/zabbix_agent2.d/ift-workstation.conf`, `usr/local/libexec/ift-zabbix-status` | Zabbix agent 2 → dashboard "IFT workstations" on `luttinger-master` (no alerts; see Monitoring) |
 | `etc/auto.master` | autofs mounts for `/dmj`, `/expo`, `/repo` and peer workstation scratch disks |
+| `etc/auto.master.d/ift-homes.autofs`, `etc/auto.dmj`, `etc/auto.ift1` | Homes of the IFT users from `luttinger-storage` instead of the department NAS; `auto.ift1` holds the user list |
 | `etc/idmapd.conf` | NFSv4 ID mapping domain `fuw.edu.pl` (the department NAS sends owners as `user@fuw.edu.pl`; without it the homes show `nobody`) |
 | `etc/auto.shared_scratch` | autofs map for `/shared_scratch/<host>` NFS mounts of workstation `/scratch` disks |
 | `etc/exports.d/scratch.exports` | NFS export of local `/scratch` to the workstation subnet |
@@ -128,7 +129,8 @@ If LDAP auth fails, check: (1) user exists in LDAP Unix domain, (2) user is in `
 
 ## File systems on the workstations
 
-- `/dmj`, `/expo`, `/repo` — NFS via autofs (home dirs, shared code, backed up)
+- `/dmj`, `/expo`, `/repo` — NFS via autofs from the department NAS (home dirs, shared code)
+- **Homes of the IFT users** (`/dmj/ift1/<user>`, names in `etc/auto.ift1`) — since Dec 13 2026 from `luttinger-storage` (`10.98.2.4:/var/home/<user>`, ZFS, NFSv4.2), because the department NAS had become too slow; all other homes stay on the NAS. The old copies on the NAS are no longer updated, so a machine without these maps shows an outdated home. New user: create the dataset and copy the home first (`homes_on_storage` in `../cluster_configuration/ansible/group_vars/servers.yml`), then add the line to `etc/auto.ift1`. A reboot of `luttinger-storage` freezes the desktops until it is back (`hard` mounts)
 - `/data` — NFSv4.2 from `luttinger-storage` (`10.98.2.4:/data`, ZFS raidz2, one dataset per user with a 10 TB quota), systemd automount, `hard` mount. Exports, quotas and the workstation client list (read from `machines.md`) are managed in `../cluster_configuration`
 - `/scratch` — local NVMe scratch, per-user dirs created by `scratch-homedirs.service`, **not backed up** (was mounted at `/data` before Oct 2026; same partition, label `data`). Holds the 32 GiB swap file `/scratch/swapfile` (root 0600; added Nov 2026 after workstations hung when they ran out of memory); with the 8 GiB zram swap of the base image (used first) 40 GiB of swap, column "Swap" on the Zabbix dashboard
 - GNOME's file indexer (`tracker-miner-fs-3`) is off for everyone (`systemctl --global mask`, plus a hidden autostart file): it crawled the NFS homes with its database in `~/.cache/tracker3`, and when the NAS was slow its start timed out and it restarted every 90 s (Nambu, Onsager, Dec 2026). Under systemd it is D-Bus-activated, so hiding the autostart file alone does nothing
