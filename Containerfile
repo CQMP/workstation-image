@@ -223,6 +223,35 @@ COPY etc/dracut.conf.d/blacklist-nouveau.conf /etc/dracut.conf.d/blacklist-nouve
 COPY etc/dracut.conf.d/omit-nvidia-initramfs.conf /etc/dracut.conf.d/omit-nvidia-initramfs.conf
 COPY etc/dracut.conf.d/ift-workstation-initramfs.conf /etc/dracut.conf.d/ift-workstation-initramfs.conf
 
+# Kernel newer than the base image's. Upstream rebuilds centos-bootc:stream9 irregularly (the Nov 13 2026 base was still
+# the newest on Dec 13) and the weekly dnf upgrade below leaves the kernel out, so kernel security fixes can be missing for weeks.
+# If the base's kernel is older than KERNEL_MIN, the newest one from the repositories replaces it; otherwise nothing happens.
+# Raise KERNEL_MIN when a fix is needed (a new value reruns this layer). 5.14.0-769: NFS2ROOT, CVE-2026-99362 (nfsd, remote root).
+# kernel-install is bypassed: its hooks run dracut and dkms, which the next layer does itself. One kernel must remain.
+ARG KERNEL_MIN=5.14.0-769.el9
+RUN set -eu; \
+    OLD=$(rpm -q kernel-core --queryformat '%{VERSION}-%{RELEASE}\n' | sort -V | tail -1); \
+    if [ "$(printf '%s\n' "${KERNEL_MIN}" "${OLD}" | sort -V | head -1)" = "${KERNEL_MIN}" ]; then \
+        echo "Base kernel ${OLD} is at least ${KERNEL_MIN}"; exit 0; \
+    fi; \
+    export KERNEL_INSTALL_BYPASS=1; \
+    NEW=$(dnf repoquery -q --latest-limit=1 --qf '%{version}-%{release}' kernel-core.x86_64 | sort -V | tail -1); \
+    test "$(printf '%s\n' "${KERNEL_MIN}" "${NEW}" | sort -V | head -1)" = "${KERNEL_MIN}"; \
+    echo "Kernel ${OLD} -> ${NEW}"; \
+    dnf install -y kernel-${NEW} kernel-core-${NEW} kernel-modules-${NEW} kernel-modules-core-${NEW} \
+        kernel-devel-${NEW} kernel-devel-matched-${NEW}; \
+    dnf upgrade -y kernel-headers kernel-tools kernel-tools-libs; \
+    LEFT=$(rpm -qa 'kernel*' | grep -F -- "-${OLD}" || true); \
+    if [ -n "${LEFT}" ]; then rpm -e --nodeps ${LEFT}; fi; \
+    rm -rf "/usr/lib/modules/${OLD}.x86_64"; \
+    depmod -a "${NEW}.x86_64"; \
+    test "$(ls /usr/lib/modules)" = "${NEW}.x86_64"; \
+    test -s "/usr/lib/modules/${NEW}.x86_64/vmlinuz"; \
+    test "$(rpm -q kernel-core | wc -l)" = 1; \
+    rpm -q --changelog kernel-core | grep -m1 CVE-2026-99362; \
+    rm -rf /boot/*"${OLD}"* /boot/*"${NEW}"*; \
+    dnf clean all
+
 # Build NVIDIA kernel module in-image using DKMS. Since driver 615 NVIDIA ships only the open
 # kernel module (kmod-nvidia-open-dkms); its DKMS module name is still "nvidia".
 # dkms >= 3.4 runs post_transaction="dracut --regenerate-all --force" after install, which fails
