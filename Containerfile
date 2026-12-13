@@ -256,10 +256,16 @@ RUN set -eu; \
 # kernel module (kmod-nvidia-open-dkms); its DKMS module name is still "nvidia".
 # dkms >= 3.4 runs post_transaction="dracut --regenerate-all --force" after install, which fails
 # in a container (clevis needs crypt); the initramfs is built explicitly below instead.
+# The sed: since 5.14.0-767 CentOS has the renamed dma-buf callback (invalidate_mappings) but still the old function name
+# dma_buf_move_notify(); the driver (620.70.06, 620.70.10) derives one from the other and fails to compile. Same function, only
+# in UVM's self-test. No effect once the kernel has the new name or NVIDIA changes the line.
 RUN sed -i 's/^post_transaction=/#&/' /etc/dkms/framework.conf \
     && KVER=$(rpm -q kernel --queryformat '%{VERSION}-%{RELEASE}.%{ARCH}\n' | sort -V | tail -1) \
     && NVIDIA_VER=$(rpm -q kmod-nvidia-open-dkms --queryformat '%{VERSION}\n') \
     && dnf install -y kernel-devel-${KVER} \
+    && { grep -q 'void dma_buf_invalidate_mappings(' /usr/src/kernels/${KVER}/include/linux/dma-buf.h \
+         || sed -i 's/^    dma_buf_invalidate_mappings(dmabuf);/    dma_buf_move_notify(dmabuf);/' \
+                /usr/src/nvidia-${NVIDIA_VER}/kernel-open/nvidia-uvm/uvm_dmabuf_test.c; } \
     && dkms build nvidia/${NVIDIA_VER} -k ${KVER} \
     && dkms install nvidia/${NVIDIA_VER} -k ${KVER} \
     && find /usr/lib/modules/${KVER} -name "nvidia.ko*" | grep -q . \
