@@ -45,7 +45,7 @@ Key config locations and what they do:
 
 ## Updates and rollback
 
-Kernel and packages update weekly. The Sunday CI build (00:17 UTC) moves the `FROM` line to the newest `centos-bootc:stream9` digest, which rebuilds everything including the DKMS nvidia module (so driver/CUDA update too), and commits the digest only if the build succeeds; a failed build leaves `:latest` alone. Between base changes, a late `dnf upgrade` layer reruns whenever its `UPDATE_STAMP` build arg changes (once a week) and carries only updated packages; it excludes the kernel and NVIDIA's repository (`--disablerepo=cuda-rhel9-x86_64`), whose updates come with the base rebuild. A base change is a full image download (~14 GB; 8 minutes on Hubbard). The bump can be run by hand: Actions, "Build and push workstation image", Run workflow, `bump_base`.
+Kernel and packages update weekly. The Sunday CI build (00:17 UTC) moves the `FROM` line to the newest `centos-bootc:stream9` digest, which rebuilds everything including the DKMS nvidia module (so driver/CUDA update too), and commits the digest only if the build succeeds; a failed build leaves `:latest` alone. Between base changes, a late `dnf upgrade` layer reruns whenever its `UPDATE_STAMP` build arg changes (once a week) and carries only updated packages; it excludes the kernel and NVIDIA's repository (`--disablerepo=cuda-rhel9-x86_64`), whose updates come with the base rebuild. A base change is a full image download (~14 GB; 8 minutes on Hubbard). The base is renewed irregularly (the one of Nov 13 2026 was still the newest on Dec 14), so a layer before the NVIDIA build replaces its kernel by the newest one from the repositories when it is older than `KERNEL_MIN` in the `Containerfile`: for a kernel security fix, raise `KERNEL_MIN` to the first fixed version (`kernel.changelog` in the CentOS `rpms/kernel` repository, branch `c9s`) and try it through the `testing` branch. The bump can be run by hand: Actions, "Build and push workstation image", Run workflow, `bump_base`.
 
 On the machines (Sunday 04:00 UTC, `bootc-update.service` runs `ift-update`):
 
@@ -152,6 +152,8 @@ curl -fsSL "https://quay.io/api/v1/repository/centos-bootc/centos-bootc/tag/?spe
 ```
 
 Test record: base digest `b4d1a0da5ceb` (2026-11-05; kernel 5.14.0-761, NVIDIA 620.70.06, CUDA 13.5) on Hubbard, Nov 6 2026: boots, `nvidia-smi`, a CUDA program, `cuda-checkpoint` checkpoint/restore, GDM greeter, LDAP, HTCondor token auth, `/scratch`, `/data`, `/dmj`, TSO off and the runner in all three orgs OK. The base brought `clevis-dracut` (`50-bootc-clevis.conf`, omitted in `ift-workstation-initramfs.conf`) and dkms 3.4, whose `post_transaction` dracut run fails in the container (switched off in the DKMS layer).
+
+Kernel 5.14.0-772 (`KERNEL_MIN` 5.14.0-769: NFS2ROOT, CVE-2026-99362, remote root through `nfs-server`, which every workstation runs for `/shared_scratch`) with NVIDIA 620.70.06 on Matsubara, Dec 14 2026: boot check, `nvidia-smi`, a CUDA program, GDM, HTCondor, homes, `/data`, `/shared_scratch` OK. Finishing the new deployment kept the shutdown going for three minutes (pings answered, SSH refused). Kernels from 5.14.0-767 need a one-line fix of the driver source (DKMS layer). Still without a fix in CentOS on that day: CVE-2026-143204, CVE-2026-143466 and CVE-2026-52910 (local root).
 
 ## Open items (as of June 2026)
 
