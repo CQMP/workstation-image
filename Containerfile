@@ -583,6 +583,11 @@ RUN groupadd -r -g 460 zabbix \
     && test "$(id -u zabbix):$(id -g zabbix)" = 460:460 \
     && id -nG zabbix | grep -qw systemd-journal
 
+# Network diagnostics: iperf3 (throughput and loss), traceroute and mtr (path and per-hop loss), for tests
+# against luttinger-storage (Dec 2026: 12-20% loss of full-size packets routed between storage and the
+# workstations made NFS on the homes take ~1 s per operation). Own layer, so the ones above stay cached.
+RUN dnf install -y iperf3 traceroute mtr && dnf clean all
+
 # Weekly package updates. The layers above come from the build cache and keep the package
 # versions they were built with; this layer reruns whenever UPDATE_STAMP changes (CI passes the
 # date of the most recent Sunday), so each week's image carries only the updated packages on
