@@ -91,6 +91,33 @@ if [[ -n $users ]]; then
     done < <(findmnt -rn -t nfs,nfs4 -o TARGET 2>/dev/null | grep '^/dmj/')
 fi
 
+# CPU temperature and thermal throttling (coretemp; the kernel's counters in thermal_throttle/, world-readable). The
+# GitHub runner VMs were stopped in the middle of jobs on some machines more often than on others, and Hubbard reset
+# with an Intel Crash Log (ALPSim/ALPS#606, Dec 2026): to see whether either follows the temperature.
+# Temperatures in °C. The counters only grow (until a reboot); the template turns them into a change per minute.
+# package_*: one counter for the whole package, the same in every CPU's directory; core_*: per core, summed here.
+cpu_pkg= cpu_core_max= pkg_events= pkg_ms= core_events=
+for h in /sys/class/hwmon/hwmon*; do
+    [[ $(cat "$h/name" 2>/dev/null) == coretemp ]] || continue
+    for l in "$h"/temp*_label; do
+        [[ -r $l ]] || continue
+        t=$(cat "${l%_label}_input" 2>/dev/null) || continue
+        [[ $t =~ ^[0-9]+$ ]] || continue
+        case $(cat "$l") in
+            Package\ id\ 0) cpu_pkg=$((t / 1000)) ;;
+            Core\ *) (( t / 1000 > ${cpu_core_max:--1} )) && cpu_core_max=$((t / 1000)) ;;
+        esac
+    done
+    break
+done
+tt=/sys/devices/system/cpu/cpu0/thermal_throttle
+[[ -r $tt/package_throttle_count ]] && pkg_events=$(cat "$tt/package_throttle_count")
+[[ -r $tt/package_throttle_total_time_ms ]] && pkg_ms=$(cat "$tt/package_throttle_total_time_ms")
+if compgen -G '/sys/devices/system/cpu/cpu[0-9]*/thermal_throttle/core_throttle_count' >/dev/null; then
+    core_events=$(cat /sys/devices/system/cpu/cpu[0-9]*/thermal_throttle/core_throttle_count 2>/dev/null \
+        | awk '{s += $1} END {print s + 0}')
+fi
+
 # HTCondor jobs and GitHub Actions runner VMs (gh-runner-vm).
 condor_jobs=$(pgrep -c -x condor_starter)
 runner_busy=0
@@ -105,9 +132,14 @@ jq -nc \
     --argjson data "$data" --arg data_ms "${data_ms:-}" --argjson dmj "$dmj" --arg dmj_ms "${dmj_ms:-}" \
     --argjson local_sessions "$local_sessions" --argjson remote_sessions "$remote_sessions" --arg users "$users" \
     --arg idle "${idle:-}" \
-    --argjson condor_jobs "${condor_jobs:-0}" --argjson runner_busy "$runner_busy" --argjson runner_vms "${runner_vms:-0}" '
+    --argjson condor_jobs "${condor_jobs:-0}" --argjson runner_busy "$runner_busy" --argjson runner_vms "${runner_vms:-0}" \
+    --arg cpu_pkg "${cpu_pkg:-}" --arg cpu_core_max "${cpu_core_max:-}" --arg pkg_events "${pkg_events:-}" \
+    --arg pkg_ms "${pkg_ms:-}" --arg core_events "${core_events:-}" '
     {
       gpu: $gpu,
+      cpu: {package_temperature: ($cpu_pkg | tonumber? // null), core_temperature_max: ($cpu_core_max | tonumber? // null),
+            package_throttles: ($pkg_events | tonumber? // null), package_throttle_ms: ($pkg_ms | tonumber? // null),
+            core_throttles: ($core_events | tonumber? // null)},
       update: {failed_images: $failed_images, last_check: (if $last_check == "" then null else $last_check end)},
       net: {interface: (if $ifc == "" then null else $ifc end), e1000e_hangs_10m: $hangs_now,
             e1000e_hangs_previous_boot: $hangs_prev, tso_on: $tso},
