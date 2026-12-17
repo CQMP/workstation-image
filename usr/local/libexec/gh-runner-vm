@@ -423,6 +423,13 @@ write_files:
         >/home/runner/actions-runner/.env
       chown -R runner:runner /home/runner/actions-runner
       /home/runner/actions-runner/bin/installdependencies.sh
+      # No package updates inside the job VMs: the image is upgraded when it is built (package_upgrade, at most
+      # IMAGE_MAX_AGE_DAYS old) and each VM lives for one job. The timers' stamps date from the build, so every VM ran
+      # apt-daily-upgrade right after boot; needrestart then restarted the transient gh-runners unit (and docker): the
+      # runner got SIGTERM ("The runner has received a shutdown signal"), its JIT config was spent, the guest powered
+      # off mid-job (ALPSim/ALPS#606, Dec 2026; reproduced on Hubbard with a stand-in runner).
+      systemctl mask apt-daily.timer apt-daily-upgrade.timer apt-daily.service apt-daily-upgrade.service
+      apt-get purge -y unattended-upgrades needrestart
       apt-get clean
       cloud-init clean --logs --machine-id
       echo "GH-RUNNER-IMAGE-$((6 * 7))-OK" >/dev/ttyS0
